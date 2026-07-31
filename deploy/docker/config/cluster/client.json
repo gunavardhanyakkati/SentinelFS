@@ -1,0 +1,6 @@
+{
+    "master_address": "master-0:50051",
+    "chunk_size_bytes": 8388608,
+    "max_retries": 3,
+    "timeout_ms": 10000
+}

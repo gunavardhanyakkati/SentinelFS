@@ -1,0 +1,14 @@
+{
+    "id": "master-1",
+    "address": "0.0.0.0:50052",
+    "raft_address": "0.0.0.0:50062",
+    "replication_factor": 3,
+    "chunk_size_bytes": 8388608,
+    "heartbeat_interval_ms": 5000,
+    "metrics_port": 9090,
+    "data_dir": "/data/master-1",
+    "peers": [
+        { "id": "master-0", "address": "master-0:50061" },
+        { "id": "master-2", "address": "master-2:50063" }
+    ]
+}

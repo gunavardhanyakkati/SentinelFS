@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: 'sentinelfs-masters'
+    dns_sd_configs:
+      - names:
+          - 'master-headless.default.svc.cluster.local'
+        type: 'A'
+        port: 9090

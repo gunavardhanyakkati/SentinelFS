@@ -1,0 +1,38 @@
+# Layer 1 — SentinelFS enhanced build (base storage + M1 enhancements)
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    cmake \
+    pkg-config \
+    libgrpc++-dev \
+    protobuf-compiler-grpc \
+    libprotobuf-dev \
+    libspdlog-dev \
+    nlohmann-json3-dev \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src/layer1
+COPY layer1/ ./
+
+RUN cmake -B build -DCMAKE_BUILD_TYPE=Release \
+    && cmake --build build -j"$(nproc)"
+
+WORKDIR /opt/sentinelfs
+RUN cp /src/layer1/build/enhancements/sentinelfs_master_server \
+       /src/layer1/build/enhancements/sentinelfs_chunk_server \
+       /src/layer1/build/base-storage/dfs_cli \
+       /src/layer1/build/base-storage/dfs_benchmark \
+       ./
+
+COPY deploy/docker/config/ /config/
+COPY deploy/docker/scripts/entrypoint-master.sh /entrypoint-master.sh
+COPY deploy/docker/scripts/entrypoint-chunk.sh /entrypoint-chunk.sh
+
+RUN chmod +x /entrypoint-master.sh /entrypoint-chunk.sh \
+    && mkdir -p /data
+
+ENTRYPOINT ["/bin/bash"]

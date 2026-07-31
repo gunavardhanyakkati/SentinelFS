@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: chunk-headless
+  labels:
+    app: chunk
+spec:
+  ports:
+  - port: 50052
+    name: rpc
+  clusterIP: None
+  selector:
+    app: chunk
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: chunk-bin-scripts
+data:
+  start-chunk.sh: |
+    #!/bin/bash
+    set -e
+    HOSTNAME=$(hostname)
+    echo "[k8s-chunk] Hostname: $HOSTNAME"
+    INDEX=${HOSTNAME##*-}
+    echo "[k8s-chunk] Hostname index: $INDEX"
+
+    # Write out dynamic chunk.json
+    cat > /tmp/chunk.json <<EOF
+    {
+        "id": "chunk-$INDEX",
+        "address": "$HOSTNAME.chunk-headless.default.svc.cluster.local:50052",
+        "master_address": "master-service.default.svc.cluster.local:50051",
+        "data_dir": "/data",
+        "heartbeat_interval_ms": 1000
+    }
+    EOF
+
+    echo "[k8s-chunk] Generated chunk config:"
+    cat /tmp/chunk.json
+
+    # Launch chunk server with generated config path
+    exec /opt/sentinelfs/sentinelfs_chunk_server /tmp/chunk.json
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: chunk
+spec:
+  serviceName: chunk-headless
+  replicas: 3
+  selector:
+    matchLabels:
+      app: chunk
+  template:
+    metadata:
+      labels:
+        app: chunk
+    spec:
+      containers:
+      - name: chunk
+        image: sentinelfs:latest
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "/scripts/start-chunk.sh"]
+        ports:
+        - containerPort: 50052
+          name: rpc
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        - name: scripts
+          mountPath: /scripts
+      volumes:
+      - name: scripts
+        configMap:
+          name: chunk-bin-scripts
+          defaultMode: 0755
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      resources:
+        requests:
+          storage: 2Gi

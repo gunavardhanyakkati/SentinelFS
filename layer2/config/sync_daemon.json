@@ -1,0 +1,11 @@
+{
+    "watch_directory": "/data/watch",
+    "remote_prefix": "/",
+    "master_address": "localhost:50051",
+    "chunk_size_bytes": 8388608,
+    "queue_file": "/var/lib/sentinelfs/sync_queue.json",
+    "state_file": "/var/lib/sentinelfs/sync_state.json",
+    "sync_interval_ms": 2000,
+    "timeout_ms": 10000,
+    "max_retries": 5
+}

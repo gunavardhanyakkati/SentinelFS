@@ -1,0 +1,156 @@
+# SentinelFS Docker Compose
+# Run from repository root: docker compose --profile <profile> up --build
+
+services:
+  # ── Shared image build ────────────────────────────────────────
+  layer1:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.layer1
+    image: sentinelfs/layer1:latest
+    profiles: ["build"]
+
+  # ══════════════════════════════════════════════════════════════
+  # SINGLE-NODE PROFILE (1 master + 1 chunk)
+  # ══════════════════════════════════════════════════════════════
+  single-master:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.layer1
+    image: sentinelfs/layer1:latest
+    profiles: ["single-node"]
+    command: ["/entrypoint-master.sh", "/config/single/master.json"]
+    volumes:
+      - sentinelfs-single-master:/data
+    ports:
+      - "50051:50051"
+      - "9090:9090"
+    networks:
+      - sentinelfs
+
+  single-chunk:
+    image: sentinelfs/layer1:latest
+    profiles: ["single-node"]
+    depends_on:
+      - single-master
+    command: ["/entrypoint-chunk.sh", "/config/single/chunk.json"]
+    volumes:
+      - sentinelfs-single-chunk:/data
+    ports:
+      - "50100:50100"
+      - "9091:9091"
+    networks:
+      - sentinelfs
+
+  # ══════════════════════════════════════════════════════════════
+  # CLUSTER PROFILE (3 masters + 3 chunks)
+  # ══════════════════════════════════════════════════════════════
+  master-0:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.layer1
+    image: sentinelfs/layer1:latest
+    profiles: ["cluster"]
+    command: ["/entrypoint-master.sh", "/config/cluster/master-0.json"]
+    volumes:
+      - sentinelfs-master-0:/data
+    ports:
+      - "50051:50051"
+      - "9090:9090"
+    networks:
+      - sentinelfs
+
+  master-1:
+    image: sentinelfs/layer1:latest
+    profiles: ["cluster"]
+    depends_on:
+      - master-0
+    command: ["/entrypoint-master.sh", "/config/cluster/master-1.json"]
+    volumes:
+      - sentinelfs-master-1:/data
+    ports:
+      - "50052:50052"
+      - "9092:9090"
+    networks:
+      - sentinelfs
+
+  master-2:
+    image: sentinelfs/layer1:latest
+    profiles: ["cluster"]
+    depends_on:
+      - master-0
+    command: ["/entrypoint-master.sh", "/config/cluster/master-2.json"]
+    volumes:
+      - sentinelfs-master-2:/data
+    ports:
+      - "50053:50053"
+      - "9093:9090"
+    networks:
+      - sentinelfs
+
+  chunk-0:
+    image: sentinelfs/layer1:latest
+    profiles: ["cluster"]
+    depends_on:
+      - master-0
+    command: ["/entrypoint-chunk.sh", "/config/cluster/chunk-0.json"]
+    volumes:
+      - sentinelfs-chunk-0:/data
+    ports:
+      - "50100:50100"
+      - "9094:9091"
+    networks:
+      - sentinelfs
+
+  chunk-1:
+    image: sentinelfs/layer1:latest
+    profiles: ["cluster"]
+    depends_on:
+      - master-0
+    command: ["/entrypoint-chunk.sh", "/config/cluster/chunk-1.json"]
+    volumes:
+      - sentinelfs-chunk-1:/data
+    ports:
+      - "50101:50101"
+      - "9095:9091"
+    networks:
+      - sentinelfs
+
+  chunk-2:
+    image: sentinelfs/layer1:latest
+    profiles: ["cluster"]
+    depends_on:
+      - master-0
+    command: ["/entrypoint-chunk.sh", "/config/cluster/chunk-2.json"]
+    volumes:
+      - sentinelfs-chunk-2:/data
+    ports:
+      - "50102:50102"
+      - "9096:9091"
+    networks:
+      - sentinelfs
+
+  # ══════════════════════════════════════════════════════════════
+  # CLI (works with either profile when cluster is up)
+  # ══════════════════════════════════════════════════════════════
+  cli:
+    image: sentinelfs/layer1:latest
+    profiles: ["cli"]
+    entrypoint: ["/opt/sentinelfs/dfs_cli", "--config", "/config/single/client.json"]
+    networks:
+      - sentinelfs
+
+networks:
+  sentinelfs:
+    driver: bridge
+    name: sentinelfs
+
+volumes:
+  sentinelfs-single-master:
+  sentinelfs-single-chunk:
+  sentinelfs-master-0:
+  sentinelfs-master-1:
+  sentinelfs-master-2:
+  sentinelfs-chunk-0:
+  sentinelfs-chunk-1:
+  sentinelfs-chunk-2:

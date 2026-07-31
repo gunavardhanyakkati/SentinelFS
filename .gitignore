@@ -1,0 +1,42 @@
+# Build artifacts
+build/
+**/build/
+cmake-build-*/
+
+# Generated protobuf / gRPC
+**/generated/
+
+# Runtime data
+/tmp/dfs/
+data/
+*.pid
+
+# Docker volumes (local)
+.docker-data/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Secrets
+.env
+*.pem
+credentials.json
+
+# Test output
+test-output/
