@@ -61,7 +61,8 @@ Layer 1 consists of a high-performance C++ cluster. It implements a replicated m
   2. The Master designates a replication chain (e.g., `ChunkServer-A` (Primary) $\rightarrow$ `ChunkServer-B` (Secondary) $\rightarrow$ `ChunkServer-C` (Tertiary)).
   3. The client sends write data directly to the Primary.
   4. The first server writes to its local disk and forwards the request down the chain to the Secondary, which writes and forwards to the Tertiary.
-  5. Acknowledgments propagate back up the pipeline, ensuring strong consistency.
+  5. Acknowledgments propagate back up the pipeline to the client, ensuring data is written to all replicas.
+  6. **Metadata Commit**: The client reports the successful write to the Master using the `ReportCompletedWrite` RPC. The Master submits this change to the Raft consensus log, committing the chunk mapping to the active file metadata index only after a Raft quorum consensus is reached. This transaction ensures that chunks are only visible in the namespace once they are successfully stored.
 - **Heartbeats & Active Re-Replication**: Chunk servers send periodic heartbeats (e.g., every 2 seconds) containing their status and stored chunk IDs to the Master. If a chunk server goes offline:
   1. The Master detects the heartbeat timeout.
   2. It scans its catalog to identify chunks whose active replica count falls below the target replication factor.
@@ -131,6 +132,13 @@ Since all sync clients speak to the same Master Raft group, there is a single au
 3. **Viewing History**: Bob runs `dfs_cli history report.docx`. The Master returns metadata summaries for both **Version 1** and **Version 2**.
 4. **Triggering Rollback**: Bob decides the edits are incorrect and runs `dfs_cli restore report.docx 1`.
 5. **Rollback Resolution**: The Master shifts the active file mapping for `report.docx` back to Version 1's chunk list (`[A, B, C]`). When Bob or other clients read the file, they retrieve chunks `A`, `B`, and `C` again.
+
+### Version Retention & Garbage Collection
+Because the Master retains historical chunk mappings for previous file versions, orphaned chunks would cause storage to grow indefinitely. To prevent this, SentinelFS uses a reference-counted garbage collection (GC) mechanism:
+- **Version Retention Limit**: The Master maintains a configurable limit of historical snapshots per file (default limit is `10` versions). When a new file version is committed, the oldest snapshot exceeding this retention limit is evicted from the `entry.history` queue on the Master.
+- **Chunk Dereferencing**: Upon snapshot eviction, the Master recalculates the set of unique chunks referenced by the active file version and all remaining historical versions. Chunks that are no longer referenced anywhere are marked as **dereferenced**.
+- **Reference Counting & Retirement**: The Master decrements the global deduplication reference count (`dedup_ref_count`) for each dereferenced chunk. When a chunk's reference count reaches `0`, the Master erases the checksum-to-chunk-ID mapping and registers the chunk in a `retired_chunks` set.
+- **Physical Reclamation via Heartbeats**: ChunkServers periodically send `Heartbeat` RPCs reporting their hosted chunks. The Master checks the reported chunk list against the `retired_chunks` set and instructs the ChunkServers to delete retired chunks in the heartbeat response. The ChunkServers then physically purge the chunk files from local disk.
 
 ### Concurrency Model & Reader-Writer Isolation Caveat
 The system does not enforce strict transactional isolation levels (such as Snapshot Isolation or MVCC) for concurrent operations:
@@ -205,6 +213,22 @@ Here is how the roles map onto physical or virtual container pods in a standard 
 - **Consensus Quorum**: 3 Master Pods run as a Kubernetes StatefulSet. If one master node crashes, the Raft group elects a new leader in milliseconds, keeping the storage cluster writable.
 - **Data Durability**: 3 Chunk Server Pods with a replication factor of 3. If one chunk server node crashes, data reads remain uninterrupted via the remaining healthy replicas, and the Master automatically schedules re-replication to return to factor 3.
 - **Observability Stack**: Prometheus scrapes the HTTP `/metrics` endpoints of all pods. Grafana displays real-time charts of read/write throughput, latency, replication health, and cache hits.
+
+### Network Partition Behavior (Split-Brain Scenarios):
+1. **Master Consensus Layer (Raft Partition)**:
+   - In a 3-master configuration, if a partition splits the masters (e.g., Master-0 is isolated from Master-1 and Master-2):
+     - The **majority partition** (Master-1 & Master-2) contains a quorum (2/3 nodes). It elects a leader and continues serving metadata write operations.
+     - The **minority partition** (Master-0) cannot form a quorum, ceases leader authority, and rejects client mutations.
+     - When the partition heals, Master-0 catches up automatically by replaying committed logs from the active leader.
+2. **Chunk Replication Layer (Data Pipe Partition)**:
+   - If a Chunk Server (e.g., ChunkServer-C) is partitioned from its write chain (`A -> B -> C`):
+     - B cannot reach C to forward the `WriteChunk` RPC, causing the write pipeline to fail.
+     - The client's write RPC returns an error. The client handles this by requesting a new chunk allocation from the Master.
+     - The Master (after detecting C's network isolation via heartbeat timeouts) allocates a new pipeline chain composed exclusively of active, reachable chunk servers.
+3. **Client Edge Layer (Client-to-Cluster Partition)**:
+   - If a client is partitioned from the entire cluster, the local C++ sync daemon enters **offline mode**.
+   - The user can still read and write existing files locally. The daemon records all write/delete filesystem events as metadata in the `Offline Change Queue`.
+   - When the client's connection heals, the daemon drains the queue, syncing files with the Master and generating conflict copies for any concurrent updates.
 
 ---
 
@@ -299,3 +323,9 @@ An application requests to read a file from the SentinelFS cluster via `dfs_cli`
 - **LRUCache (`lru_cache.cpp`)**: Manages in-memory maps of cached chunk keys and reads/writes blocks to local disk cache files.
 - **ZstdCompressor (`zstd_compressor.cpp`)**: Inspects chunk magic headers and decompresses data streams.
 - **Chunk Servers (`chunk_service`)**: Expose the `ReadChunk` RPC, retrieving raw bytes from local disk drives.
+
+### Unspecified Read Optimization Policies:
+The architecture leaves several runtime optimization policies undefined, treating them as low-level implementation details:
+- **Primary Selection**: How the primary chunk replica is selected or prioritized in the Master's response locations is not defined by the architecture.
+- **Read Load-Balancing**: The system does not implement active client-side load-balancing across replicas; the client library simply queries the replica location list sequentially and stops at the first responding server.
+- **No Parallel Fetching**: Chunks are processed and downloaded in a single-threaded sequential loop rather than concurrently using parallel thread pools.

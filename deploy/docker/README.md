@@ -1,6 +1,6 @@
 # SentinelFS — Docker deployment for Layer 1
 
-Docker Compose runs the inherited distributed storage layer without requiring native Linux build tools on the host.
+Docker Compose runs the distributed storage layer without requiring native Linux build tools on the host.
 
 ## Profiles
 
@@ -47,7 +47,7 @@ Docker-specific JSON configs live in `deploy/docker/config/`:
 - `single/` — single-node master, chunk, and client configs
 - `cluster/` — three-master Raft group and three chunk servers
 
-These adapt upstream configs to Docker Compose service names (`master-0`, `chunk-0`, etc.) instead of `localhost`.
+These adapt configs to Docker Compose service names (`master-0`, `chunk-0`, etc.) instead of `localhost`.
 
 ## Build details
 

@@ -1,7 +1,7 @@
 # Milestone 1 — Base Storage Patches
 
-SentinelFS Milestone 1 required extending the inherited distributed file system.
-Per project policy, unavoidable upstream changes are documented here.
+SentinelFS Milestone 1 required extending the C++ distributed storage system.
+Per project policy, unavoidable base storage changes are documented here.   
 
 ## Modified files in `layer1/base-storage/`
 

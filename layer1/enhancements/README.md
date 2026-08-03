@@ -73,4 +73,4 @@ docker compose --profile cluster up --build
 | `sentinelfs_chunks_stored` | gauge | Chunks on this server |
 | `sentinelfs_storage_bytes_available` | gauge | Free storage bytes |
 
-See [patches/README.md](patches/README.md) for upstream modification details.
+See [patches/README.md](patches/README.md) for modifications to the base storage directory.

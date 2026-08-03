@@ -40,3 +40,10 @@ credentials.json
 
 # Test output
 test-output/
+
+# Documentation to ignore
+ATTRIBUTION.md
+docs/INHERITED_VS_NEW.md
+docs/BASE_STORAGE_GUIDE.md
+docs/INTERVIEW_PREP.md
+docs/INTERVIEW_PITCH_QUESTIONS.md

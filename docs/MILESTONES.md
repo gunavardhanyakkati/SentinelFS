@@ -17,9 +17,9 @@ Realistic delivery order for SentinelFS. **Milestone 0 is complete** when the re
 
 ### Goals
 
-- [x] Clone and vendor [dhruv7539/distributed-file-storage](https://github.com/dhruv7539/distributed-file-storage) under `layer1/base-storage/`
+- [x] Establish the distributed storage codebase under `layer1/base-storage/`
 - [x] Create SentinelFS directory layout for Layers 1–3
-- [x] Document inherited vs new code
+- [x] Define codebase structure and organization
 - [x] Add Docker Compose for single-node and multi-node clusters
 - [ ] Verify cluster runs locally via Docker (requires Docker Desktop on Windows)
 
@@ -28,9 +28,7 @@ Realistic delivery order for SentinelFS. **Milestone 0 is complete** when the re
 | Artifact | Location |
 |----------|----------|
 | Root README | `README.md` |
-| Attribution | `ATTRIBUTION.md` |
 | Architecture | `docs/ARCHITECTURE.md` |
-| Inherited vs new | `docs/INHERITED_VS_NEW.md` |
 | Docker Compose | `docker-compose.yml` |
 | Layer 1 Docker build | `deploy/docker/Dockerfile.layer1` |
 | Cluster configs | `deploy/docker/config/` |

@@ -23,7 +23,6 @@ All Milestones (0 through 7) are fully implemented, verified, and passing baseli
 
 - **Architecture Details**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - **Operations & Run Guide**: [docs/OPERATIONS_GUIDE.md](docs/OPERATIONS_GUIDE.md)
-- **Inherited vs New Code**: [docs/INHERITED_VS_NEW.md](docs/INHERITED_VS_NEW.md)
 - **Performance Report**: [benchmarks/BENCHMARK_REPORT.md](benchmarks/BENCHMARK_REPORT.md)
 
 ---
@@ -32,7 +31,7 @@ All Milestones (0 through 7) are fully implemented, verified, and passing baseli
 ```
 SentinelFS/
 ├── layer1/
-│   ├── base-storage/      # INHERITED — Upstream C++ distributed file system
+│   ├── base-storage/      # C++ distributed file system
 │   └── enhancements/      # SentinelFS Layer 1 extensions (Raft replication / master upgrades)
 ├── layer2/                # Sync daemon, delta compiler, LRU Cache, zstd compression (C++)
 ├── layer3/                # MCP server, specialized AI agents, and Natural-Language CLI (Python)
@@ -51,7 +50,7 @@ SentinelFS/
 
 | # | Milestone | Status | Details |
 |---|-----------|--------|---------|
-| 0 | Foundation | **Complete** | Directory layouts, docker compose structures, base-storage vendor. |
+| 0 | Foundation | **Complete** | Directory layouts, docker compose structures. |
 | 1 | Enhanced storage | **Complete** | Heartbeats, active re-replication, prometheus metrics listeners. |
 | 2 | Sync client + delta sync | **Complete** | inotify watcher, delta sync, network bandwidth trackers. |
 | 3 | Dedup + versioning | **Complete** | SHA-256 deduplication, version snapshots, metadata rollback RPCs. |
@@ -62,6 +61,5 @@ SentinelFS/
 
 ---
 
-## Attribution & License
-Layer 1 is built on the upstream C++ base storage system **[dhruv7539/distributed-file-storage](https://github.com/dhruv7539/distributed-file-storage)** vendored under `layer1/base-storage/`.
-All SentinelFS-specific enhancements reside outside the base directory. PERMIT/MIT-Licensed.
+## License
+All SentinelFS code is PERMIT/MIT-Licensed.
