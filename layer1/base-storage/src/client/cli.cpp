@@ -22,6 +22,7 @@ void print_usage() {
               << "  read <path>               Read and print file contents\n"
               << "  history <path>            List file version history\n"
               << "  restore <path> <version>  Restore file version\n"
+              << "  lock <path> <type> [secs] Acquire lock/lease (type: sr or ew)\n"
               << std::endl;
 }
 
@@ -187,6 +188,34 @@ int main(int argc, char* argv[]) {
             bool ok = client.restore_file_version(path, ver);
             std::cout << (ok ? "Version restored successfully" : "Failed to restore version") << std::endl;
             return ok ? 0 : 1;
+        }
+        else if (command == "lock" && argc - arg_start >= 3) {
+            std::string path = argv[arg_start + 1];
+            std::string type_str = argv[arg_start + 2];
+            dfs::master::LeaseType type = dfs::master::LEASE_SR;
+            if (type_str == "ew") {
+                type = dfs::master::LEASE_EW;
+            }
+
+            spdlog::set_level(spdlog::level::info);
+
+            bool ok = client.acquire_lease_client(path, type);
+            if (ok) {
+                std::cout << "Lease acquired successfully." << std::endl;
+                if (argc - arg_start >= 4) {
+                    int duration = std::stoi(argv[arg_start + 3]);
+                    std::cout << "Holding lease for " << duration << " seconds..." << std::endl;
+                    std::this_thread::sleep_for(std::chrono::seconds(duration));
+                } else {
+                    std::cout << "Press Enter to release lease..." << std::endl;
+                    std::cin.get();
+                }
+                client.release_lease_client(path, type);
+                std::cout << "Lease released." << std::endl;
+            } else {
+                std::cout << "Failed to acquire lease." << std::endl;
+                return 1;
+            }
         }
         else {
             print_usage();

@@ -8,6 +8,9 @@
 
 #include <grpcpp/grpcpp.h>
 
+#include <thread>
+#include <atomic>
+#include <mutex>
 #include "common/config.h"
 #include "master.grpc.pb.h"
 #include "chunk.grpc.pb.h"
@@ -18,6 +21,11 @@ namespace client {
 class DFSClient {
 public:
     explicit DFSClient(const ClientConfig& config);
+    ~DFSClient();
+
+    // Client-side distributed locking & lease operations
+    bool acquire_lease_client(const std::string& path, dfs::master::LeaseType lease_type);
+    bool release_lease_client(const std::string& path, dfs::master::LeaseType lease_type);
 
     // File operations
     bool create_file(const std::string& path);
@@ -64,6 +72,16 @@ public:
     void set_cache_callbacks(CacheGetCallback get_fn, CachePutCallback put_fn);
 
 private:
+    // Lock state structures
+    struct HeldLease {
+        std::string path;
+        dfs::master::LeaseType lease_type;
+        bool dirty = false;
+    };
+
+    void heartbeat_loop();
+    void process_recall(const std::string& path);
+
     // Get or create a chunk service stub for a given address
     dfs::chunk::ChunkService::Stub* get_chunk_stub(const std::string& address);
 
@@ -74,6 +92,12 @@ private:
     DecompressCallback decompress_fn_ = nullptr;
     CacheGetCallback cache_get_fn_ = nullptr;
     CachePutCallback cache_put_fn_ = nullptr;
+
+    // Heartbeat & Locking
+    std::thread heartbeat_thread_;
+    std::atomic<bool> heartbeat_running_{false};
+    mutable std::mutex lease_mutex_;
+    std::map<std::string, HeldLease> held_leases_; // path -> lease
 };
 
 }  // namespace client

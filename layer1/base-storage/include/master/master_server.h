@@ -10,6 +10,7 @@
 #include "common/config.h"
 #include "master/metadata_manager.h"
 #include "master/chunk_manager.h"
+#include "master/lease_manager.h"
 #include "master/master_service.h"
 #include "raft/raft_node.h"
 #include "raft/raft_service.h"
@@ -23,12 +24,17 @@ class MasterStateMachine : public raft::StateMachine {
 public:
     MasterStateMachine(MetadataManager* meta, ChunkManager* chunk_mgr, int64_t chunk_size_bytes, int version_retention_limit);
     void apply(const std::string& command_type, const std::string& data) override;
+    std::string snapshot() const override;
+    void restore(const std::string& snapshot_data) override;
+
+    LeaseManager& leases() { return leases_; }
 
 private:
     MetadataManager* meta_;
     ChunkManager* chunk_mgr_;
     int64_t chunk_size_bytes_;
     int version_retention_limit_;
+    LeaseManager leases_;
 };
 
 class MasterServer {
@@ -45,6 +51,7 @@ public:
     ChunkManager& chunks() { return chunk_manager_; }
     raft::RaftNode& raft() { return *raft_node_; }
     const MasterConfig& config() const { return config_; }
+    LeaseManager& leases() { return state_machine_.leases(); }
 
 private:
     void health_check_loop();

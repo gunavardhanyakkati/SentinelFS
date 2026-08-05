@@ -127,6 +127,11 @@ grpc::Status MasterServiceImpl::GetFileInfo(
         ci->mutable_handle()->set_chunk_id(chunk_id);
         ci->set_version(server_->chunks().get_chunk_version(chunk_id));
 
+        auto wkit = entry.wrapped_keys.find(idx);
+        if (wkit != entry.wrapped_keys.end()) {
+            ci->set_wrapped_key(wkit->second);
+        }
+
         auto locs = server_->chunks().get_chunk_locations(chunk_id);
         for (auto& [sid, addr] : locs) {
             auto* loc = ci->add_locations();
@@ -227,6 +232,15 @@ grpc::Status MasterServiceImpl::AllocateChunk(
         }
     }
 
+    FileEntry file_entry;
+    if (server_->metadata().get_file(path, file_entry)) {
+        if (!req->client_owner().empty() && file_entry.owner != req->client_owner()) {
+            status->set_code(4);
+            status->set_message("Permission denied: unauthorized existence probing");
+            return grpc::Status::OK;
+        }
+    }
+
     if (!already_exists) {
         auto alloc = server_->chunks().allocate_chunk();
         if (alloc.locations.empty()) {
@@ -244,6 +258,7 @@ grpc::Status MasterServiceImpl::AllocateChunk(
     cmd["path"] = path;
     cmd["chunk_index"] = req->chunk_index();
     cmd["chunk_id"] = chunk_id;
+    cmd["wrapped_key"] = req->wrapped_key();
     auto future = server_->raft().propose("assign_chunk", cmd.dump());
 
     bool committed = future.get();
@@ -429,6 +444,114 @@ grpc::Status MasterServiceImpl::RestoreFileVersion(
         status->set_message("Failed to commit version rollback");
     }
 
+    return grpc::Status::OK;
+}
+
+grpc::Status MasterServiceImpl::AcquireLease(
+    grpc::ServerContext* ctx,
+    const dfs::master::AcquireLeaseRequest* req,
+    dfs::master::AcquireLeaseResponse* resp)
+{
+    auto* status = resp->mutable_status();
+    if (!server_->raft().is_leader()) {
+        status->set_code(1);
+        status->set_message("Not leader");
+        return grpc::Status::OK;
+    }
+
+    std::string path = utils::normalize_path(req->path());
+    std::string client_id = req->client_id();
+    dfs::master::LeaseType lease_type = req->lease_type();
+
+    bool should_recall = false;
+    bool conflict = server_->leases().check_conflict(path, client_id, lease_type, should_recall);
+
+    if (conflict) {
+        if (should_recall) {
+            nlohmann::json recall_cmd;
+            recall_cmd["path"] = path;
+            server_->raft().propose("recall_lease", recall_cmd.dump());
+            spdlog::info("[lease-acquire] Conflict on {} for client {}. Recall initiated.", path, client_id);
+        }
+        status->set_code(0);
+        resp->set_granted(false);
+        resp->set_ttl_secs(0);
+        return grpc::Status::OK;
+    }
+
+    int64_t expiration_time = utils::now_sec() + 15;
+    nlohmann::json cmd;
+    cmd["path"] = path;
+    cmd["client_id"] = client_id;
+    cmd["lease_type"] = static_cast<int>(lease_type);
+    cmd["expiration_time"] = expiration_time;
+
+    auto future = server_->raft().propose("acquire_lease", cmd.dump());
+    bool committed = future.get();
+
+    status->set_code(committed ? 0 : 2);
+    resp->set_granted(committed);
+    resp->set_ttl_secs(committed ? 15 : 0);
+    return grpc::Status::OK;
+}
+
+grpc::Status MasterServiceImpl::ReleaseLease(
+    grpc::ServerContext* ctx,
+    const dfs::master::ReleaseLeaseRequest* req,
+    dfs::master::ReleaseLeaseResponse* resp)
+{
+    auto* status = resp->mutable_status();
+    if (!server_->raft().is_leader()) {
+        status->set_code(1);
+        status->set_message("Not leader");
+        return grpc::Status::OK;
+    }
+
+    std::string path = utils::normalize_path(req->path());
+    std::string client_id = req->client_id();
+    dfs::master::LeaseType lease_type = req->lease_type();
+
+    nlohmann::json cmd;
+    cmd["path"] = path;
+    cmd["client_id"] = client_id;
+    cmd["lease_type"] = static_cast<int>(lease_type);
+
+    auto future = server_->raft().propose("release_lease", cmd.dump());
+    bool committed = future.get();
+
+    status->set_code(committed ? 0 : 2);
+    return grpc::Status::OK;
+}
+
+grpc::Status MasterServiceImpl::ClientHeartbeat(
+    grpc::ServerContext* ctx,
+    const dfs::master::ClientHeartbeatRequest* req,
+    dfs::master::ClientHeartbeatResponse* resp)
+{
+    auto* status = resp->mutable_status();
+    if (!server_->raft().is_leader()) {
+        status->set_code(1);
+        status->set_message("Not leader");
+        return grpc::Status::OK;
+    }
+
+    std::string client_id = req->client_id();
+    int64_t expiration_time = utils::now_sec() + 15;
+
+    nlohmann::json cmd;
+    cmd["client_id"] = client_id;
+    cmd["expiration_time"] = expiration_time;
+
+    auto future = server_->raft().propose("renew_leases", cmd.dump());
+    bool committed = future.get();
+
+    status->set_code(committed ? 0 : 2);
+    if (committed) {
+        auto recalls = server_->leases().get_recalls_for_client(client_id);
+        for (const auto& path : recalls) {
+            resp->add_leases_to_recall(path);
+        }
+    }
     return grpc::Status::OK;
 }
 

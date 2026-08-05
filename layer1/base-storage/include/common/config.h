@@ -40,6 +40,9 @@ struct ClientConfig {
     int64_t chunk_size_bytes = 8 * 1024 * 1024;
     int max_retries = 3;
     int timeout_ms = 5000;
+    std::string tenant_root_key_hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    std::string client_owner = "system";
+    std::string client_id = "client-default";
 };
 
 MasterConfig load_master_config(const std::string& path);

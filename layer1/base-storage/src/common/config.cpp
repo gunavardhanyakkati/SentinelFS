@@ -79,6 +79,9 @@ ClientConfig load_client_config(const std::string& path) {
     cfg.chunk_size_bytes = j.value("chunk_size_bytes", 8 * 1024 * 1024);
     cfg.max_retries = j.value("max_retries", 3);
     cfg.timeout_ms = j.value("timeout_ms", 5000);
+    cfg.tenant_root_key_hex = j.value("tenant_root_key_hex", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    cfg.client_owner = j.value("client_owner", "system");
+    cfg.client_id = j.value("client_id", "client-default");
 
     return cfg;
 }

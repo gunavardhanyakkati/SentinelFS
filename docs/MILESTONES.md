@@ -103,11 +103,11 @@ See [layer2/README.md](../layer2/README.md) for build and demo steps.
 
 Use these instead. They stay strictly truthful to the actual scope (small-scale prototype, localhost/micro-benchmarks) while emphasizing the technical depth that matters for a storage systems intern interview.
 
-- Built SentinelFS, a Linux-native distributed file synchronization prototype in C++ with a GFS-inspired storage core, Raft consensus, continuous inotify-based change detection, delta transfers, and basic failure recovery.
+- Built SentinelFS, a Linux-native distributed file synchronization prototype in C++ with a GFS-inspired storage core, Raft consensus, a persistent LevelDB metadata database, distributed lease-based locking (with heartbeats/recalls), continuous inotify-based change detection, delta transfers, and basic failure recovery.
 
 - Designed and implemented a multi-layer architecture (distributed storage → sync engine → MCP-based agents), containerized it with Kubernetes, and instrumented it with Prometheus to measure throughput, latency, and resource usage.
 
-- Implemented content-addressable chunking with deduplication, version history, conflict resolution, and a local LRU cache; measured ~1,075 ops/sec (mixed 4 KB reads/writes), up to 6,800× compression on repetitive data with Zstd, full write-bypass on duplicates, and ~44× read speedup from the LRU cache (53 ms → 1.2 ms).
+- Implemented content-addressable chunking with deduplication, version history, client-side Zero-Knowledge AES-GCM convergent encryption, and a local LRU cache; measured ~1,075 ops/sec (mixed 4 KB reads/writes), up to 6,800× compression on repetitive data with Zstd, full write-bypass on duplicates, and ~44× read speedup from the LRU cache (53 ms → 1.2 ms).
 
 - Exposed cluster operations through MCP tools and built simple agents for health checks, failure analysis, and capacity planning, enabling natural-language interaction with the storage prototype.
 

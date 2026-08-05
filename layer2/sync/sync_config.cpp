@@ -29,6 +29,9 @@ SyncConfig load_sync_config(const std::string& path) {
     cfg.sync_interval_ms = j.value("sync_interval_ms", 2000);
     cfg.timeout_ms = j.value("timeout_ms", 10000);
     cfg.max_retries = j.value("max_retries", 5);
+    cfg.tenant_root_key_hex = j.value("tenant_root_key_hex", "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f");
+    cfg.client_owner = j.value("client_owner", "system");
+    cfg.client_id = j.value("client_id", "client-default");
     return cfg;
 }
 

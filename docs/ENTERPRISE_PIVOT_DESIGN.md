@@ -6,6 +6,10 @@ This document defines the architecture modifications required to pivot SentinelF
 
 ## 1. POSIX-Compliant FUSE Client (Virtual Caching Layer)
 
+> [!IMPORTANT]
+> **Implementation Scope Note:**
+> To streamline deployment and reduce external dependency overhead in container environments, the POSIX FUSE mount filesystem driver (`mount.sentinelfs`) is skipped/omitted in the current release. Instead, all caching, encryption, and locking operations are natively integrated directly into the C++ `DFSClient` library and the background sync daemon `DeltaSyncEngine`.
+
 Instead of running an asynchronous background synchronization folder (which requires duplicating full file sizes locally and relies on `inotify` close-write events), the client mounts SentinelFS using **FUSE (Filesystem in Userspace)**.
 
 ```

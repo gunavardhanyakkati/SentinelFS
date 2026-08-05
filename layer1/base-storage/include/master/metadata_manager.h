@@ -8,6 +8,8 @@
 #include <memory>
 #include <cstdint>
 
+#include <leveldb/db.h>
+#include <mutex>
 #include "common.pb.h"
 
 namespace dfs {
@@ -20,6 +22,7 @@ struct FileEntry {
         int64_t modified_at = 0;
         std::string checksum;
         std::map<int64_t, std::string> chunks; // index -> chunk_id
+        std::map<int64_t, std::string> wrapped_keys; // index -> wrapped_key hex
     };
 
     std::string path;
@@ -36,15 +39,19 @@ struct FileEntry {
 
     // chunk_index -> ChunkHandle (chunk_id)
     std::map<int64_t, std::string> chunks;
+    std::map<int64_t, std::string> wrapped_keys; // index -> wrapped_key hex
 
     std::vector<FileVersion> history;  // SentinelFS M3 version history
 };
 
-// Thread-safe metadata manager for file namespace
-// Sharded internally by path hash for concurrency
+// Persistent, disk-backed metadata manager for file namespace utilizing LevelDB
 class MetadataManager {
 public:
     MetadataManager();
+    ~MetadataManager();
+
+    // Initialize LevelDB storage
+    void init(const std::string& db_path);
 
     bool create_file(const std::string& path,
                      const std::string& owner = "system",
@@ -57,7 +64,7 @@ public:
     std::vector<FileEntry> list_directory(const std::string& path) const;
 
     // Chunk mapping
-    bool set_chunk(const std::string& path, int64_t chunk_index, const std::string& chunk_id, std::vector<std::string>* out_dereferenced_chunks = nullptr);
+    bool set_chunk(const std::string& path, int64_t chunk_index, const std::string& chunk_id, const std::string& wrapped_key, std::vector<std::string>* out_dereferenced_chunks = nullptr);
     std::string get_chunk(const std::string& path, int64_t chunk_index) const;
     bool update_file_size(const std::string& path, int64_t new_size);
     bool bump_file_version(const std::string& path, const std::string& checksum = "", int retention_limit = 10, std::vector<std::string>* out_dereferenced_chunks = nullptr);
@@ -69,18 +76,8 @@ public:
     void deserialize(const std::string& data);
 
 private:
-    static constexpr int NUM_SHARDS = 16;
-
-    struct Shard {
-        mutable std::shared_mutex mutex;
-        std::map<std::string, FileEntry> files;
-    };
-
-    Shard& get_shard(const std::string& path);
-    const Shard& get_shard(const std::string& path) const;
-    int shard_index(const std::string& path) const;
-
-    std::array<Shard, NUM_SHARDS> shards_;
+    leveldb::DB* db_ = nullptr;
+    mutable std::mutex db_mutex_;
 };
 
 }  // namespace master

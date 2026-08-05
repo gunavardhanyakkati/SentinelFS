@@ -13,6 +13,14 @@ list(APPEND CMAKE_PREFIX_PATH "/opt/homebrew")
 find_package(OpenSSL REQUIRED)
 find_package(zstd CONFIG REQUIRED)
 
+find_path(LEVELDB_INCLUDE_DIR NAMES leveldb/db.h)
+find_library(LEVELDB_LIBRARY NAMES leveldb)
+if (NOT LEVELDB_INCLUDE_DIR OR NOT LEVELDB_LIBRARY)
+    message(FATAL_ERROR "LevelDB not found")
+endif()
+message(STATUS "Found LevelDB include: ${LEVELDB_INCLUDE_DIR}")
+message(STATUS "Found LevelDB library: ${LEVELDB_LIBRARY}")
+
 find_package(Protobuf REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
 find_package(spdlog REQUIRED)
@@ -75,6 +83,7 @@ add_library(dfs_common
     src/common/config.cpp
     src/common/utils.cpp
     src/common/thread_pool.cpp
+    src/common/crypto_helper.cpp
 )
 target_include_directories(dfs_common PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -115,10 +124,12 @@ add_library(master_lib
     src/master/chunk_manager.cpp
     src/master/master_service.cpp
     src/master/master_server.cpp
+    src/master/lease_manager.cpp
 )
 target_include_directories(master_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${PROTO_GEN_DIR}
+    ${LEVELDB_INCLUDE_DIR}
 )
 target_link_libraries(master_lib PUBLIC
     master_proto
@@ -127,6 +138,7 @@ target_link_libraries(master_lib PUBLIC
     dfs_common
     gRPC::grpc++
     spdlog::spdlog
+    ${LEVELDB_LIBRARY}
 )
 
 add_executable(master_server src/master/main.cpp)

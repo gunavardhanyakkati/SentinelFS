@@ -39,8 +39,9 @@ void MasterStateMachine::apply(const std::string& command_type, const std::strin
             std::string path = j["path"].get<std::string>();
             int64_t chunk_index = j["chunk_index"].get<int64_t>();
             std::string chunk_id = j["chunk_id"].get<std::string>();
+            std::string wrapped_key = j.value("wrapped_key", "");
             std::vector<std::string> dereferenced;
-            meta_->set_chunk(path, chunk_index, chunk_id, &dereferenced);
+            meta_->set_chunk(path, chunk_index, chunk_id, wrapped_key, &dereferenced);
             for (const auto& cid : dereferenced) {
                 chunk_mgr_->decrement_ref(cid);
             }
@@ -77,12 +78,54 @@ void MasterStateMachine::apply(const std::string& command_type, const std::strin
                 chunk_mgr_->decrement_ref(cid);
             }
         }
+        else if (command_type == "acquire_lease") {
+            std::string path = j["path"].get<std::string>();
+            std::string client_id = j["client_id"].get<std::string>();
+            dfs::master::LeaseType lease_type = static_cast<dfs::master::LeaseType>(j["lease_type"].get<int>());
+            int64_t expiration_time = j["expiration_time"].get<int64_t>();
+            leases_.acquire_lease(path, client_id, lease_type, expiration_time);
+        }
+        else if (command_type == "release_lease") {
+            std::string path = j["path"].get<std::string>();
+            std::string client_id = j["client_id"].get<std::string>();
+            dfs::master::LeaseType lease_type = static_cast<dfs::master::LeaseType>(j["lease_type"].get<int>());
+            leases_.release_lease(path, client_id, lease_type);
+        }
+        else if (command_type == "renew_leases") {
+            std::string client_id = j["client_id"].get<std::string>();
+            int64_t expiration_time = j["expiration_time"].get<int64_t>();
+            leases_.renew_leases(client_id, expiration_time);
+        }
+        else if (command_type == "recall_lease") {
+            std::string path = j["path"].get<std::string>();
+            leases_.mark_recalling(path);
+        }
         else {
             spdlog::warn("Unknown command type: {}", command_type);
         }
     } catch (const std::exception& ex) {
         spdlog::error("Failed to apply command {}: {}", command_type, ex.what());
     }
+}
+
+std::string MasterStateMachine::snapshot() const {
+    nlohmann::json snap;
+    snap["metadata"] = meta_->serialize();
+    snap["leases"] = leases_.serialize();
+    return snap.dump();
+}
+
+void MasterStateMachine::restore(const std::string& snapshot_data) {
+    if (snapshot_data.empty()) return;
+    try {
+        auto snap = nlohmann::json::parse(snapshot_data);
+        if (snap.contains("metadata")) {
+            meta_->deserialize(snap["metadata"].get<std::string>());
+        }
+        if (snap.contains("leases")) {
+            leases_.deserialize(snap["leases"].get<std::string>());
+        }
+    } catch (...) {}
 }
 
 // ──────────────────────────────────────────────
@@ -95,6 +138,7 @@ MasterServer::MasterServer(const MasterConfig& config)
     , state_machine_(&metadata_, &chunk_manager_, config.chunk_size_bytes, config.version_retention_limit)
 {
     utils::ensure_directory(config_.data_dir);
+    metadata_.init(config_.data_dir + "/metadata.db");
 
     // Build peer list including self for Raft
     std::vector<PeerConfig> all_peers = config_.peers;
@@ -180,6 +224,19 @@ void MasterServer::health_check_loop() {
 
         auto live = chunk_manager_.get_live_servers();
         spdlog::debug("Health check: {} live chunk servers", live.size());
+
+        // Replicated lease expiration check (Leader-only)
+        if (raft_node_ && raft_node_->is_leader()) {
+            auto expired = state_machine_.leases().get_expired_leases(utils::now_sec());
+            for (const auto& lease : expired) {
+                spdlog::info("[lease-expire] Lease for {} held by {} expired (TTL)", lease.path, lease.client_id);
+                nlohmann::json cmd;
+                cmd["path"] = lease.path;
+                cmd["client_id"] = lease.client_id;
+                cmd["lease_type"] = static_cast<int>(lease.lease_type);
+                raft_node_->propose("release_lease", cmd.dump());
+            }
+        }
     }
 }
 

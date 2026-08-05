@@ -21,6 +21,7 @@ message ChunkInfo {
     string checksum = 4;           // SHA-256 hex (SentinelFS M1)
     int32 dedup_ref_count = 5;     // content-addressable ref count (M1)
     bool compression_enabled = 6;    // chunk compressed before transfer (M1)
+    string wrapped_key = 7;
 }
 
 // File metadata

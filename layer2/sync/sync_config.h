@@ -19,6 +19,9 @@ struct SyncConfig {
     int sync_interval_ms = 2000;
     int timeout_ms = 10000;
     int max_retries = 5;
+    std::string tenant_root_key_hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+    std::string client_owner = "system";
+    std::string client_id = "client-default";
 };
 
 SyncConfig load_sync_config(const std::string& path);

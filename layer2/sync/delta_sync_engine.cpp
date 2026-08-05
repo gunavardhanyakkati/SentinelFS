@@ -1,5 +1,5 @@
 #include "sync/delta_sync_engine.h"
-
+#include "common/crypto_helper.h"
 #include "sync/chunk_hasher.h"
 #include "common/utils.h"
 
@@ -22,6 +22,9 @@ DeltaSyncEngine::DeltaSyncEngine(SyncConfig config, SyncStateStore& state,
     client_cfg.master_address = config_.master_address;
     client_cfg.chunk_size_bytes = config_.chunk_size_bytes;
     client_cfg.timeout_ms = config_.timeout_ms;
+    client_cfg.tenant_root_key_hex = config_.tenant_root_key_hex;
+    client_cfg.client_owner = config_.client_owner;
+    client_cfg.client_id = config_.client_id;
     client_ = std::make_unique<dfs::client::DFSClient>(client_cfg);
 
     // Register cache & decompression callbacks on client library
@@ -112,13 +115,49 @@ bool DeltaSyncEngine::upload_chunk(const std::string& remote_path, const ChunkVi
     cfg.chunk_size_bytes = config_.chunk_size_bytes;
     cfg.timeout_ms = config_.timeout_ms;
 
+    // 1. Prepare raw or compressed payload
+    std::string payload = chunk.data;
+    if (config_.enable_compression) {
+        std::string compressed;
+        if (compression::ZstdCompressor::compress(chunk.data, compressed)) {
+            payload = std::move(compressed);
+            spdlog::debug("[compress] Compressed chunk {} of {} from {} to {} bytes",
+                          chunk.index, remote_path, chunk.data.size(), payload.size());
+        } else {
+            spdlog::error("[compress] Failed to compress chunk {} of {}; sending raw data",
+                          chunk.index, remote_path);
+        }
+    }
+
+    // 2. Convergent Encryption
+    std::string key = dfs::crypto::derive_convergent_key(chunk.data);
+    std::string iv = dfs::crypto::derive_convergent_iv(key, "chunk-iv-salt");
+    std::string ciphertext, tag;
+    if (!dfs::crypto::aes_gcm_encrypt(payload, key, iv, ciphertext, tag)) {
+        spdlog::error("Convergent encryption failed for {} chunk {}", remote_path, chunk.index);
+        return false;
+    }
+    std::string stored_payload = iv + tag + ciphertext;
+    std::string storage_address = sha256_hex(stored_payload);
+
+    // 3. Key Wrapping
+    std::string tenant_key = dfs::crypto::from_hex(config_.tenant_root_key_hex);
+    std::string wrapped_key_bin;
+    if (!dfs::crypto::wrap_key(key, tenant_key, wrapped_key_bin)) {
+        spdlog::error("Key wrap failed for {} chunk {}", remote_path, chunk.index);
+        return false;
+    }
+    std::string wrapped_key_hex = dfs::crypto::to_hex(wrapped_key_bin);
+
     auto channel = grpc::CreateChannel(cfg.master_address, grpc::InsecureChannelCredentials());
     auto master = dfs::master::MasterService::NewStub(channel);
 
     dfs::master::AllocateChunkRequest alloc_req;
     alloc_req.set_file_path(remote_path);
     alloc_req.set_chunk_index(chunk.index);
-    alloc_req.set_chunk_checksum(chunk.hash); // SentinelFS M3
+    alloc_req.set_chunk_checksum(storage_address);
+    alloc_req.set_wrapped_key(wrapped_key_hex);
+    alloc_req.set_client_owner(config_.client_owner);
 
     dfs::master::AllocateChunkResponse alloc_resp;
     grpc::ClientContext alloc_ctx;
@@ -134,30 +173,17 @@ bool DeltaSyncEngine::upload_chunk(const std::string& remote_path, const ChunkVi
 
     if (alloc_resp.already_exists()) {
         spdlog::info("[dedup] Chunk {} (hash={}) for {} already exists on cluster; bypassing write",
-                     chunk.index, chunk.hash.substr(0, 8), remote_path);
+                     chunk.index, storage_address.substr(0, 8), remote_path);
         out_deduped = true;
     } else {
         std::string primary = alloc_resp.locations(0).address();
         auto chunk_channel = grpc::CreateChannel(primary, grpc::InsecureChannelCredentials());
         auto chunk_stub = dfs::chunk::ChunkService::NewStub(chunk_channel);
 
-        std::string payload = chunk.data;
-        if (config_.enable_compression) {
-            std::string compressed;
-            if (compression::ZstdCompressor::compress(chunk.data, compressed)) {
-                payload = std::move(compressed);
-                spdlog::debug("[compress] Compressed chunk {} of {} from {} to {} bytes",
-                              chunk.index, remote_path, chunk.data.size(), payload.size());
-            } else {
-                spdlog::error("[compress] Failed to compress chunk {} of {}; sending raw data",
-                              chunk.index, remote_path);
-            }
-        }
-
         dfs::chunk::WriteChunkRequest write_req;
         write_req.mutable_handle()->set_chunk_id(alloc_resp.handle().chunk_id());
         write_req.set_offset(0);
-        write_req.set_data(payload);
+        write_req.set_data(stored_payload);
         write_req.set_version(alloc_resp.version());
         for (int j = 1; j < alloc_resp.locations_size(); ++j) {
             auto* fwd = write_req.add_forward_to();
@@ -180,7 +206,7 @@ bool DeltaSyncEngine::upload_chunk(const std::string& remote_path, const ChunkVi
     report_req.set_chunk_index(chunk.index);
     report_req.mutable_handle()->set_chunk_id(alloc_resp.handle().chunk_id());
     report_req.set_bytes_written(static_cast<int64_t>(chunk.data.size()));
-    report_req.set_chunk_checksum(chunk.hash);
+    report_req.set_chunk_checksum(storage_address);
 
     dfs::master::ReportCompletedWriteResponse report_resp;
     grpc::ClientContext report_ctx;

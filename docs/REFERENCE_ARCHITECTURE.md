@@ -140,15 +140,13 @@ Because the Master retains historical chunk mappings for previous file versions,
 - **Reference Counting & Retirement**: The Master decrements the global deduplication reference count (`dedup_ref_count`) for each dereferenced chunk. When a chunk's reference count reaches `0`, the Master erases the checksum-to-chunk-ID mapping and registers the chunk in a `retired_chunks` set.
 - **Physical Reclamation via Heartbeats**: ChunkServers periodically send `Heartbeat` RPCs reporting their hosted chunks. The Master checks the reported chunk list against the `retired_chunks` set and instructs the ChunkServers to delete retired chunks in the heartbeat response. The ChunkServers then physically purge the chunk files from local disk.
 
-### Concurrency Model & Reader-Writer Isolation Caveat
-The system does not enforce strict transactional isolation levels (such as Snapshot Isolation or MVCC) for concurrent operations:
-- **Write Atomicity**: A client's write updates are only mapped on the Master when `ReportCompletedWrite` is called after all chunks are uploaded. Thus, a complete update appears atomic to subsequent lookups.
-- **Reader-Writer Concurrency (Bob and Alice)**: If Bob queries `GetFileInfo` while Alice is writing, Bob will receive either the old version or the new version depending on whether Alice's write has completed and been reported. If Bob reads the chunk list right as Alice's write completes, Bob's sequential chunk download loop might fetch a mixture of old and new chunks if chunk versions are updated dynamically, as there is no snapshot isolation locking Bob's session to a single file snapshot.
+### Distributed Lease Locking & Concurrency Model
+To support concurrent reader-writer isolation and prevent file conflicts across WAN nodes, SentinelFS implements a replicated, lease-based distributed lock manager on the Master consensus layer:
 
-#### Rationale Behind This Approach:
-1. **Performance & Lock-Free Hot Paths**: Enforcing strict distributed locking or MVCC across masters and chunk servers would require a distributed lock manager (DLM) or a synchronized global timestamp oracle. This would heavily bottleneck parallel read/write performance by introducing synchronous coordination overhead.
-2. **Separation of Concerns**: Keeping chunk servers simple. Chunk servers function as raw block stores that do not track file-level metadata or directory structures. They do not need to check with the Master during read cycles, preserving decoupled throughput.
-3. **Optimistic Client-Side Conflict Copy Pattern**: In file synchronization workloads, concurrent writes on the same file path are rare. Resolving them optimistically at the client edge (by generating conflict copies) rather than pessimistically locking the cluster is a standard industry practice (similar to Dropbox or OneDrive) that keeps the system lightweight and WAN-resilient.
+- **Shared Read (SR) Lease**: Multiple clients can acquire SR leases concurrently, permitting safe cache reading.
+- **Exclusive Write (EW) Lease**: Ensures only a single client has write access to a file path.
+- **Asynchronous Lease Recalls**: If Bob requests a lease that conflicts with Alice's active lease, the Master registers a recall in the Raft state log. Alice's client receives the recall on its next periodic heartbeat (1.5s interval), invalidates its local lease, flushes any dirty data, and releases the lock, allowing Bob's request to succeed.
+- **Fault-Tolerant TTL Recovery**: Leases are bound by a 15-second TTL. If a client crashes or is partitioned, the Master leader automatically expires and releases the lease, avoiding deadlocks.
 
 ### Conflict Resolution for Offline Edits
 Because sync clients operate asynchronously, concurrent modifications can occur when clients are offline.
@@ -248,7 +246,7 @@ Stretching SentinelFS across multiple physical locations:
 | **Object store is source of truth** | Yes (Any cloud S3/Azure Blob) | **Yes** (Layer 1 Chunk Servers) |
 | **Local Caching Edge** | Edge appliances | **Yes** (Client Daemon with local LRU cache) |
 | **Global Namespace** | Yes | **Yes** (Shared master metadata server catalog) |
-| **Global File Locking** | Yes | **No** (Unenforced at the storage layer; concurrent writes on the same path are managed via client-side conflict copy resolution) |
+| **Global File Locking** | Yes | **Yes** (Hierarchical lease-based distributed locks (Shared Read/Exclusive Write) replicated via Raft with heartbeats and recalls) |
 | **Snapshots & Versioning** | Yes (Continuous, write-once model) | **Yes** (Version history & metadata snapshot restores) |
 | **Works Offline** | Yes (autonomous edge, reconciles later) | **Partial** (Queues changes locally; conflicts resolved upon reconnecting) |
 | **Intelligent Operations** | Managed Cloud Ops portal | **Yes** (MCP-based Storage Health and Failure Diagnosis AI Agents) |
@@ -275,6 +273,9 @@ An application requests to read a file from the SentinelFS cluster via `dfs_cli`
 1. Client CLI calls read_file("/reports/report.pdf")
      │
      ▼
+1.5. Acquire Shared Read (SR) Lease from Master Node (ensures reader isolation)
+     │
+     ▼
 2. DFSClient makes GetFileInfo gRPC call to Master Node
      │
      ▼
@@ -296,7 +297,10 @@ An application requests to read a file from the SentinelFS cluster via `dfs_cli`
      │            ├──► If Primary fails, retry on Secondary replica server
      │            │
      │            ▼
-     │          Receive raw chunk payload
+     │          Receive raw encrypted chunk payload
+     │            │
+     │            ▼
+     │          Decrypt chunk payload using AES-256-GCM with convergent key
      │            │
      │            ▼
      │          Check if payload is compressed (Zstd magic header 0x28B52FFD)
@@ -306,7 +310,7 @@ An application requests to read a file from the SentinelFS cluster via `dfs_cli`
      │            └──► No: Use raw payload
      │            │
      │            ▼
-     │          Save decompressed chunk to client LRU Cache
+     │          Save decrypted/decompressed chunk to client LRU Cache
      │            │
      │            ▼
      │          Append chunk to local read buffer

@@ -34,7 +34,7 @@ The base storage engine consists of a high-performance C++ cluster.
 
 | Component | Technology | Role |
 |-----------|------------|------|
-| **Master Node** | C++ / gRPC / Raft | Manages the namespace directory tree, chunk location allocations, and replicates metadata transactions via Raft. |
+| **Master Node** | C++ / gRPC / Raft / LevelDB | Manages the namespace directory tree (backed by LevelDB), chunk location allocations, lease locking, and replicates metadata transactions via Raft. |
 | **Chunk Servers** | C++ / gRPC / Chain Replication | Store raw fixed-size chunks (default 1MB) on disk and participate in pipeline write replication. |
 | **Storage CLI (`dfs_cli`)** | C++ | Low-level C++ executable to fetch, put, verify, or restore files directly. |
 
@@ -51,6 +51,8 @@ Layer 2 consists of a local sync daemon running as a C++ service that monitors f
 5. **Conflict Resolution**: Detects concurrent local and remote edits. In case of a conflict, the daemon preserves the local version by renaming it to `<filename>.conflict.<timestamp>.<ext>`, and downloads the latest remote state as the primary file.
 6. **Local LRU Cache**: Implements a client-side chunk cache (default limit 3.5MB). Hot chunks are served locally without fetching from the chunk servers.
 7. **Transparent Compression**: Chunks are compressed using ZStandard (`zstd`) prior to network transmission, reducing network bandwidth significantly.
+8. **Distributed Lease Locking**: Integrates Shared Read (SR) and Exclusive Write (EW) leases with periodic client heartbeats and recalls to provide concurrency control.
+9. **LevelDB Namespace Backend**: Replaces in-memory namespace structures on Masters with a persistent, disk-backed LevelDB database, performing directory listings via sorting prefix iterator scans.
 
 ---
 

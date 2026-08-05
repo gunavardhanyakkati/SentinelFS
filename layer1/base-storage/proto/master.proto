@@ -58,6 +58,8 @@ message AllocateChunkRequest {
     string file_path = 1;
     int64 chunk_index = 2;
     string chunk_checksum = 3;     // SentinelFS M3
+    string wrapped_key = 4;
+    string client_owner = 5;
 }
 
 message AllocateChunkResponse {
@@ -134,6 +136,42 @@ message RestoreFileVersionResponse {
     dfs.Status status = 1;
 }
 
+enum LeaseType {
+    LEASE_SR = 0;
+    LEASE_EW = 1;
+}
+
+message AcquireLeaseRequest {
+    string path = 1;
+    string client_id = 2;
+    LeaseType lease_type = 3;
+}
+
+message AcquireLeaseResponse {
+    dfs.Status status = 1;
+    bool granted = 2;
+    int64 ttl_secs = 3;
+}
+
+message ReleaseLeaseRequest {
+    string path = 1;
+    string client_id = 2;
+    LeaseType lease_type = 3;
+}
+
+message ReleaseLeaseResponse {
+    dfs.Status status = 1;
+}
+
+message ClientHeartbeatRequest {
+    string client_id = 1;
+}
+
+message ClientHeartbeatResponse {
+    dfs.Status status = 1;
+    repeated string leases_to_recall = 2;
+}
+
 // ──────────────────────────────────────────────
 // Master service definition
 // ──────────────────────────────────────────────
@@ -157,4 +195,9 @@ service MasterService {
     // Versioning operations
     rpc ListFileVersions(ListFileVersionsRequest) returns (ListFileVersionsResponse);
     rpc RestoreFileVersion(RestoreFileVersionRequest) returns (RestoreFileVersionResponse);
+
+    // Distributed locks & leases
+    rpc AcquireLease(AcquireLeaseRequest)       returns (AcquireLeaseResponse);
+    rpc ReleaseLease(ReleaseLeaseRequest)       returns (ReleaseLeaseResponse);
+    rpc ClientHeartbeat(ClientHeartbeatRequest)   returns (ClientHeartbeatResponse);
 }

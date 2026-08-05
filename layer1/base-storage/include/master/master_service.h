@@ -60,6 +60,18 @@ public:
                                     const dfs::master::RestoreFileVersionRequest* req,
                                     dfs::master::RestoreFileVersionResponse* resp) override;
 
+    grpc::Status AcquireLease(grpc::ServerContext* ctx,
+                              const dfs::master::AcquireLeaseRequest* req,
+                              dfs::master::AcquireLeaseResponse* resp) override;
+
+    grpc::Status ReleaseLease(grpc::ServerContext* ctx,
+                              const dfs::master::ReleaseLeaseRequest* req,
+                              dfs::master::ReleaseLeaseResponse* resp) override;
+
+    grpc::Status ClientHeartbeat(grpc::ServerContext* ctx,
+                                 const dfs::master::ClientHeartbeatRequest* req,
+                                 dfs::master::ClientHeartbeatResponse* resp) override;
+
 private:
     MasterServer* server_;
 };
