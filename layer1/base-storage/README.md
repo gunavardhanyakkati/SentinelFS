@@ -91,9 +91,8 @@ sudo apt install cmake libgrpc++-dev protobuf-compiler-grpc libspdlog-dev nlohma
 ### 2. Build
 
 ```bash
-git clone https://github.com/dhruv7539/distributed-file-storage.git
-cd distributed-file-storage
-
+git clone https://github.com/gunavardhanyakkati/SentinelFS.git
+cd SentinelFS/layer1
 cmake -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j$(nproc)    # macOS: -j$(sysctl -n hw.ncpu)
 ```

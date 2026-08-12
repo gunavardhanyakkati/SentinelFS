@@ -1,21 +1,23 @@
 # Layer 3 — Intelligent Operations (Agentic AI + MCP)
 
-**Status**: Planned (Milestone 6)
+**Status**: **Complete** (Milestone 6)
 
-This layer exposes SentinelFS cluster and sync state through an **MCP server** and Python agents for operational intelligence.
+This layer connects the SentinelFS storage and sync cluster to AI agents using the **Model Context Protocol (MCP)**, providing automated storage operations, health checks, and capacity planning.
 
-## Planned components
+## Components
 
-| Directory       | Purpose                                              |
-|-----------------|------------------------------------------------------|
-| `mcp-server/`   | Model Context Protocol server exposing cluster tools |
-| `agents/`       | Storage Health, Failure Diagnosis, Capacity Planning |
-| `cli/`          | Natural-language operations interface              |
+| Directory | Purpose |
+|---|---|
+| [mcp-server/](mcp-server/) | Standalone JSON-RPC Model Context Protocol server exposing cluster management interfaces. |
+| [agents/](agents/) | Specialized Python AI agents (Storage Health, Failure Diagnosis, and Capacity Planning). |
+| [cli/](cli/) | Natural-language query CLI router routing operator inputs to tools and agents. |
 
-## Planned MCP tools
+## Exposed MCP Tools
 
-- `list_nodes`, `node_health`, `list_chunks`, `find_file`
-- `storage_usage`, `replication_status`, `repair_replica`, `rebalance_cluster`
-- `sync_status`, `version_history`, `restore_file`, `get_metrics`
+SentinelFS implements a standard JSON-RPC stdin/stdout interface exposing 12 tools for agent execution:
 
-See the project specification in [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md).
+- **Cluster Topology**: `list_nodes` (list master/chunk nodes), `node_health` (ping check on node address).
+- **File System Namespace**: `find_file` (resolve path metadata), `list_chunks` (retrieve chunk location allocations).
+- **Operations & Repairs**: `repair_replica` (trigger recovery of under-replicated chunks), `rebalance_cluster` (distribute chunk loads).
+- **Sync & Versions**: `sync_status` (cache rates / transfer logs), `version_history` (list file snapshots), `restore_file` (rollback file version).
+- **Diagnostics & Metrics**: `storage_usage` (total usage rates), `replication_status` (replica health states), `get_metrics` (expose master HTTP Prometheus page).

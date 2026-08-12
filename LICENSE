@@ -19,9 +19,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-
----
-
-Layer 1 base storage (`layer1/base-storage/`) is derived from
-[dhruv7539/distributed-file-storage](https://github.com/dhruv7539/distributed-file-storage)
-and retains its original MIT license. See ATTRIBUTION.md for details.
