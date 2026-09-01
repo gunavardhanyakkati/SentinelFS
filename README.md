@@ -1,6 +1,6 @@
 # SentinelFS
 
-**A distributed file synchronization and storage system, built built from the ground up in C++.**
+**A distributed file synchronization and storage system, built from the ground up in C++.**
 
 SentinelFS is a systems-programming project exploring how to keep metadata consistent across nodes, replicate and deduplicate file data, synchronize client changes efficiently, and keep operating through node and client failures.
 
